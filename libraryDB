@@ -1,0 +1,180 @@
+CREATE DATABASE IF NOT EXISTS LibraryDB;
+USE LibraryDB;
+-- Books table
+CREATE TABLE Books (
+    book_id INT PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    author_id INT,
+    category_id INT,
+    published_year INT,
+    copies_available INT,
+    FOREIGN KEY (author_id) REFERENCES Authors(author_id),
+    FOREIGN KEY (category_id) REFERENCES Categories(category_id)
+);
+-- Authors table
+CREATE TABLE Authors (
+    author_id INT PRIMARY KEY,
+    full_name VARCHAR(255) NOT NULL,
+    country VARCHAR(100),
+    birth_year INT
+);
+-- Categories table
+CREATE TABLE Categories (
+    category_id INT PRIMARY KEY,
+    category_name VARCHAR(100) NOT NULL
+);
+-- Members table
+CREATE TABLE Members (
+    member_id INT PRIMARY KEY,
+    full_name VARCHAR(255) NOT NULL,
+    join_date DATE NOT NULL,
+    city VARCHAR(100),
+    email VARCHAR(150) UNIQUE
+);
+-- Loans table
+CREATE TABLE Loans (
+    loan_id INT PRIMARY KEY,
+    book_id INT,
+    member_id INT,
+    loan_date DATE NOT NULL,
+    return_date DATE,
+    status VARCHAR(50),
+    FOREIGN KEY (book_id) REFERENCES Books(book_id),
+    FOREIGN KEY (member_id) REFERENCES Members(member_id)
+);
+-- Payments table
+CREATE TABLE Payments (
+    payment_id INT PRIMARY KEY,
+    member_id INT,
+    amount DECIMAL(10, 2) NOT NULL,
+    method VARCHAR(50),
+    paid_at DATETIME NOT NULL,
+    FOREIGN KEY (member_id) REFERENCES Members(member_id)
+);
+INSERT INTO Authors (author_id, full_name, country, birth_year)
+VALUES (1, 'Naguib Mahfouz', 'Egypt', 1911),
+    (2, 'Agatha Christie', 'UK', 1890),
+    (3, 'J.K. Rowling', 'UK', 1965);
+INSERT INTO Categories (category_id, category_name)
+VALUES (1, 'Fiction'),
+    (2, 'History'),
+    (3, 'Science'),
+    (4, 'Children'),
+    (5, 'Philosophy');
+SELECT *
+FROM Books
+WHERE published_year > 2010
+ORDER BY published_year DESC;
+SELECT *
+FROM Members
+WHERE YEAR(join_date) = 2024
+    AND city = 'Cairo';
+SELECT c.category_id,
+    c.category_name,
+    COUNT(b.book_id) AS total_books
+FROM Categories c
+    LEFT JOIN Books b ON c.category_id = b.category_id
+GROUP BY c.category_id,
+    c.category_name;
+SELECT b.book_id,
+    b.title,
+    COUNT(l.loan_id) AS borrow_count
+FROM Books b
+    JOIN Loans l ON b.book_id = l.book_id
+GROUP BY b.book_id,
+    b.title
+ORDER BY borrow_count DESC
+LIMIT 3;
+SELECT l.loan_id,
+    m.full_name,
+    b.title,
+    l.loan_date,
+    l.status
+FROM Loans l
+    JOIN Members m ON l.member_id = m.member_id
+    JOIN Books b ON l.book_id = b.book_id
+WHERE l.status = 'overdue';
+SELECT a.author_id,
+    a.full_name
+FROM Authors a
+    LEFT JOIN Books b ON a.author_id = b.author_id
+WHERE b.book_id IS NULL;
+SELECT c.category_id,
+    c.category_name,
+    AVG(b.copies_available) AS avg_copies
+FROM Categories c
+    LEFT JOIN Books b ON c.category_id = b.category_id
+GROUP BY c.category_id,
+    c.category_name;
+SELECT m.member_id,
+    m.full_name,
+    SUM(p.amount) AS total_payments
+FROM Members m
+    JOIN Payments p ON m.member_id = p.member_id
+GROUP BY m.member_id,
+    m.full_name
+HAVING SUM(p.amount) > 1000;
+SELECT c.category_id,
+    c.category_name
+FROM Categories c
+    LEFT JOIN Books b ON c.category_id = b.category_id
+WHERE b.book_id IS NULL;
+SELECT m.member_id,
+    m.full_name
+FROM Members m
+    LEFT JOIN Loans l ON m.member_id = l.member_id
+WHERE l.loan_id IS NULL;
+CREATE VIEW v_member_loans AS
+SELECT m.member_id,
+    m.full_name,
+    b.title AS book_title,
+    l.status
+FROM Loans l
+    JOIN Members m ON l.member_id = m.member_id
+    JOIN Books b ON l.book_id = b.book_id;
+WITH RankedLoans AS (
+    SELECT l.loan_id,
+        l.member_id,
+        l.book_id,
+        l.loan_date,
+        ROW_NUMBER() OVER (
+            PARTITION BY l.member_id
+            ORDER BY l.loan_date DESC
+        ) AS rn
+    FROM Loans l
+)
+SELECT *
+FROM RankedLoans
+WHERE rn <= 2;
+CREATE INDEX idx_books_title ON Books(title);
+ALTER TABLE Members
+ADD membership_type VARCHAR(50) DEFAULT 'standard';
+-- Add balance column first (if needed)
+ALTER TABLE Members
+ADD balance DECIMAL(10, 2) DEFAULT 0;
+-- Transaction
+START TRANSACTION;
+INSERT INTO Payments (member_id, amount, method, paid_at)
+VALUES (1, 200, 'cash', NOW());
+UPDATE Members
+SET balance = balance - 200
+WHERE member_id = 1;
+COMMIT;
+DELIMITER // CREATE TRIGGER trg_after_loan_insert
+AFTER
+INSERT ON Loans FOR EACH ROW BEGIN
+UPDATE Books
+SET copies_available = copies_available - 1
+WHERE book_id = NEW.book_id;
+END;
+// DELIMITER;
+SELECT a.author_id,
+    a.full_name,
+    COUNT(DISTINCT b.book_id) AS num_books,
+    COUNT(l.loan_id) AS total_loans,
+    AVG(b.published_year) AS avg_published_year
+FROM Authors a
+    LEFT JOIN Books b ON a.author_id = b.author_id
+    LEFT JOIN Loans l ON b.book_id = l.book_id
+GROUP BY a.author_id,
+    a.full_name;
